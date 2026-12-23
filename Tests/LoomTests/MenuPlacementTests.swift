@@ -29,6 +29,16 @@ final class MenuPlacementTests: XCTestCase {
         XCTAssertEqual(adjusted(high, fullScreen: true), CGPoint(x: 600, y: 540))
     }
 
+    func testRootStaysInsideNarrowBoundsWhenNeitherSideFits() {
+        let bounds = CGRect(x: 100, y: 50, width: 320, height: 500)
+        let trigger = CGPoint(x: bounds.midX, y: bounds.midY)
+        for rtl in [false, true] {
+            let proposed = LoomMenuPlacement.rootFrame(trigger: trigger, button: nil, size: size, bottomAnchor: false, rtl: rtl)
+            let frame = LoomMenuPlacement.adjusted(proposed, visible: bounds, fullScreen: false, parent: nil, rtl: rtl)
+            XCTAssertEqual(frame, CGRect(x: rtl ? 180 : 100, y: 180, width: 240, height: 140))
+        }
+    }
+
     func testSubmenuFlipsAtEitherEdgeAndOpensFromTheSideFacingItsParent() {
         let panel = CGRect(x: 20, y: 20, width: 200, height: 100)
         let itemSize = CGSize(width: 160, height: 25)
