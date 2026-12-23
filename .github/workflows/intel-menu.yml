@@ -1,0 +1,83 @@
+name: Intel menu verification
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'PavelGalante/Loom'
+    name: ${{ matrix.version }} / ${{ matrix.mode }} (Intel)
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [baseline, patch]
+        mode: [portable, desktop]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 633ae7302b7c2ddfedc00cbde94a44a3ba483e64
+          persist-credentials: false
+      - name: Verify and prepare the exact source pair
+        shell: bash
+        env:
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          base=633ae7302b7c2ddfedc00cbde94a44a3ba483e64
+          old=1613cce92bb8d23e3ceb29c53e8e9cf8d8126273
+          patched=927217b52a542ed18c83f186e65cdcba2023c4d1
+          source=Sources/LoomGeometry/MenuPlacement.swift
+          tests=Tests/LoomTests/MenuPlacementTests.swift
+          test "$(git rev-parse HEAD)" = "$base"
+          test "$(git hash-object "$source")" = 607813198d91749c2bd5195278a64e0bbed1080e
+          test "$(git hash-object "$tests")" = bafabb4d8e41e009ff24707c98be31a6ab78861d
+          if [[ "$VERSION" == patch ]]; then
+            git fetch --no-tags --depth=1 https://github.com/PavelGalante/Loom.git "$old" "$patched"
+            git diff "$old" "$patched" -- "$source" "$tests" > "$RUNNER_TEMP/menu.patch"
+            git apply --check "$RUNNER_TEMP/menu.patch"
+            git apply "$RUNNER_TEMP/menu.patch"
+            test "$(git hash-object "$source")" = 2b60f89ab328aa40b254a7df1aac545872fa6545
+            test "$(git hash-object "$tests")" = fcca0a6ad089cc18abd7e618ba1a51f7dbae1752
+            test "$(git diff --numstat | awk '{a+=$1; d+=$2; n++} END {print a,d,n}')" = '13 0 2'
+          fi
+          git rev-parse HEAD
+          git diff --stat
+          git hash-object "$source" "$tests"
+      - name: Select and verify Xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          sudo xcode-select --switch /Applications/Xcode_26.2.app
+          uname -m
+          xcodebuild -version
+          xcodebuild -version | grep -Fx 'Build version 17C52'
+          test "$(xcrun --sdk macosx --show-sdk-version)" = 26.2
+      - uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: '6.2.3'
+      - name: Verify Swift version
+        shell: bash
+        run: swift --version | tee "$RUNNER_TEMP/swift-version.txt"; grep -F 'Swift version 6.2.3' "$RUNNER_TEMP/swift-version.txt"
+      - name: Build portable modules and run LoomTests
+        if: matrix.mode == 'portable'
+        shell: bash
+        run: |
+          flags=(-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types)
+          for target in LoomGeometry LoomCore LoomCompiler LoomCoreAnimation; do
+            swift build --target "$target" "${flags[@]}"
+          done
+          swift test --filter LoomTests "${flags[@]}"
+      - uses: ./.github/actions/setup-ffmpeg
+        if: matrix.mode == 'desktop'
+      - name: Install Metal compiler
+        if: matrix.mode == 'desktop'
+        run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+      - name: Build and package desktop
+        if: matrix.mode == 'desktop'
+        shell: bash
+        working-directory: Devkit/desktop
+        run: ./package.sh
