@@ -41,6 +41,9 @@ package enum LoomMenuPlacement {
                 rect.origin.x = rect.minX - rect.width + 2 * inset
             }
         }
+        if rect.width <= visible.width {
+            rect.origin.x = min(max(rect.minX, visible.minX), visible.maxX - rect.width)
+        }
         return rect
     }
 
